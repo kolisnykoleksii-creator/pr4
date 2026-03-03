@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Випрямлення профілю колії</title>
+    
+    <!-- Підключення Tailwind CSS для стилів -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Підключення React та ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- Підключення Babel для компіляції JSX у браузері -->
+    <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+</head>
+<body class="bg-gray-100">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo } = React;
+
+        // --- КОМПОНЕНТИ ДОВІДКИ ---
+        const FormulaBlock = () => (
+          <div className="flex-1 bg-gray-50 p-4 sm:p-5 rounded-lg border border-gray-200 flex flex-col shadow-inner overflow-y-auto min-w-[300px]">
+            <h3 className="font-bold text-blue-800 mb-4 border-b pb-2 text-base">Основні формули</h3>
+            <div className="flex flex-col gap-4 text-gray-700">
+              <div className="bg-white p-3 rounded-lg border shadow-sm">
+                <div className="flex justify-start items-center gap-4 mb-2">
+                  <span className="font-semibold text-gray-700 text-sm w-28 sm:w-32">Схил:</span>
+                  <span className="font-mono text-sm sm:text-base">i'<sub>c</sub> = Σ(i × S) / S<sub>c</sub></span>
+                </div>
+                <div className="text-xs text-gray-600 leading-relaxed border-t pt-2">
+                  <b>де:</b><br/><b>i</b> — дійсний схил елемента, ‰;<br/><b>S</b> — довжина окремих елементів, м;<br/><b>S<sub>c</sub></b> — загальна довжина випрямленої дільниці, м.
+                </div>
+              </div>
+
+              <div className="bg-white p-3 rounded-lg border shadow-sm">
+                <div className="flex justify-start items-center gap-4 mb-2">
+                  <span className="font-semibold text-gray-700 text-sm w-28 sm:w-32">Перевірка:</span>
+                  <span className="font-mono text-sm sm:text-base">S<sub>i</sub> ≤ 2000 / Δi</span>
+                </div>
+                <div className="text-xs text-gray-600 leading-relaxed border-t pt-2">
+                  <b>де:</b><br/><b>Δi</b> = |i'<sub>c</sub> - i| — абсолютна різниця ухилів.
+                </div>
+              </div>
+
+              <div className="bg-white p-3 rounded-lg border shadow-sm">
+                <div className="flex justify-start items-center gap-4 mb-2">
+                  <span className="font-semibold text-gray-700 text-sm w-28 sm:w-32">Криві:</span>
+                  <span className="font-mono text-sm sm:text-base">i''<sub>c</sub> = (700 / S<sub>c</sub>) × Σ(S<sub>кр</sub> / R)</span>
+                </div>
+                <div className="text-xs text-gray-600 leading-relaxed border-t pt-2">
+                  <b>де:</b><br/><b>S<sub>кр</sub></b> — довжина кривої, м;<br/><b>R</b> — радіус кривої, м.
+                </div>
+              </div>
+
+              <div className="bg-blue-50 p-3 rounded-lg border border-blue-300 shadow-sm">
+                <div className="flex justify-start items-center gap-4 mb-2">
+                  <span className="font-bold text-blue-900 text-sm w-28 sm:w-32">Кінцевий схил:</span>
+                  <span className="font-mono font-bold text-blue-800 text-sm sm:text-base">i<sub>c</sub> = i'<sub>c</sub> + i''<sub>c</sub></span>
+                </div>
+                <div className="text-xs text-blue-700 leading-relaxed border-t border-blue-200 pt-2">
+                  Кінцевий схил випрямленої дільниці при наявності кривих.
+                </div>
+              </div>
+
+              <div className="bg-red-50 p-3 rounded-lg border border-red-300 shadow-sm">
+                <div className="flex justify-start items-center gap-4 mb-2">
+                  <span className="font-bold text-red-800 text-sm w-28 sm:w-32">Відмітка:</span>
+                  <span className="font-mono font-bold text-red-700 text-sm sm:text-base">h = h<sub>поч</sub> + (i × S) / 1000</span>
+                </div>
+                <div className="text-xs text-red-700 leading-relaxed border-t border-red-200 pt-2">
+                  <b>де:</b><br/><b>h<sub>поч</sub></b> — початкова висотна відмітка, м.
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+
+        // --- КОМПОНЕНТ ГРАФІКА ---
+        const ProfileChart = ({ elements, analysis }) => {
+          const svgWidth = 1100, svgHeight = 420, paddingX = 120;
+          const plotWidth = svgWidth - paddingX - 20;
+          const scaleX = analysis.totalS > 0 ? plotWidth / analysis.totalS : 1;
+          const maxH = Math.max(...analysis.points.map(p => p.h)) + 2;
+          const minH = Math.min(...analysis.points.map(p => p.h)) - 2;
+          const graphStartY = 40, graphHeight = 150;
+          const scaleY = (maxH - minH) > 0 ? graphHeight / (maxH - minH) : 1;
+
+          const getX = (val) => paddingX + val * scaleX;
+          const getY = (h) => graphStartY + graphHeight - (h - minH) * scaleY;
+          const rowY = { str: 200, h: 230, prof: 280, plan: 330, st: 380 };
+
+          const hasErrors = analysis.results.some(r => r.errors.length > 0);
+
+          return (
+            <div className="w-full bg-white p-4 sm:p-6 rounded-xl shadow-md">
+              <h2 className="text-xl font-bold mb-4">Профіль колії</h2>
+              
+              {hasErrors && (
+                <div className="bg-red-50 p-4 border border-red-200 rounded text-red-800 mb-4 text-sm">
+                  <strong>⚠️ Увага! Деякі групи не пройшли перевірку:</strong>
+                  <ul className="list-disc pl-5 mt-2">
+                    {analysis.results.filter(r => r.errors.length > 0).map((r, i) => (
+                      <li key={i}>Група <b>{r.name}</b>: {r.errors.join('; ')}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="overflow-x-auto w-full pb-4 scrollbar-thin scrollbar-thumb-gray-300">
+                <svg viewBox={`0 0 ${svgWidth} ${svgHeight}`} width={svgWidth} height={svgHeight} className="text-xs border border-gray-100 rounded min-w-[800px] lg:min-w-full">
+                  <defs>
+                    <pattern id="mmGrid" width="10" height="10" patternUnits="userSpaceOnUse">
+                      <path d="M 10 0 L 0 0 0 10" fill="none" stroke="#fca5a5" strokeWidth="0.3" />
+                    </pattern>
+                    <pattern id="cmGrid" width="50" height="50" patternUnits="userSpaceOnUse">
+                      <rect width="50" height="50" fill="url(#mmGrid)" />
+                      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#f87171" strokeWidth="0.8" />
+                    </pattern>
+                  </defs>
+
+                  <rect x={paddingX} y={graphStartY - 15} width={plotWidth} height={graphHeight + 15} fill="url(#cmGrid)" />
+
+                  {[0,1,2,3,4,5].map(i => {
+                    const h = minH + i * ((maxH - minH) / 5);
+                    return (
+                      <g key={`grid-${i}`}>
+                        <line x1={paddingX} y1={getY(h)} x2={paddingX + plotWidth} y2={getY(h)} stroke="#9ca3af" strokeWidth="1" />
+                        <text x={paddingX - 10} y={getY(h) + 4} textAnchor="end" fill="#4b5563" fontWeight="bold">{h.toFixed(1)}</text>
+                      </g>
+                    );
+                  })}
+                  <text x={paddingX - 10} y={graphStartY - 25} textAnchor="end" fontWeight="bold">h, м</text>
+
+                  <polyline points={analysis.points.map(p => `${getX(p.x)},${getY(p.h)}`).join(' ')} fill="none" stroke="#4b5563" strokeWidth="1.5" />
+                  <polyline points={analysis.straightenedPoints.map(p => `${getX(p.x)},${getY(p.h)}`).join(' ')} fill="none" stroke="#dc2626" strokeWidth="3" />
+                  {/* Выправлена опечатка y1={getY(h)} на y1={getY(p.h)} */}
+                  {analysis.points.map((p, i) => <line key={`vl-${i}`} x1={getX(p.x)} y1={getY(p.h)} x2={getX(p.x)} y2={rowY.plan} stroke="#9ca3af" strokeDasharray="2,2" />)}
+
+                  <rect x={paddingX + 10} y={graphStartY - 25} width={15} height={2} fill="#4b5563" />
+                  <text x={paddingX + 30} y={graphStartY - 21} fill="#4b5563">Початковий</text>
+                  <rect x={paddingX + 110} y={graphStartY - 26} width={15} height={4} fill="#dc2626" />
+                  <text x={paddingX + 130} y={graphStartY - 21} fill="#dc2626" fontWeight="bold">Спрямлений</text>
+
+                  <line x1={0} y1={rowY.str} x2={svgWidth} y2={rowY.str} stroke="#1f2937" />
+                  <text x={paddingX - 10} y={rowY.str + 15} textAnchor="end">Спрямлення</text>
+                  
+                  {analysis.results.map((r, i) => {
+                    const x1 = getX(r.startX), x2 = getX(r.startX + r.Sc);
+                    const yTop = rowY.str, yBot = rowY.str + 30;
+                    const isError = r.errors.length > 0;
+                    const rectFill = r.name ? (isError ? '#fee2e2' : '#eff6ff') : 'none';
+                    const rectStroke = isError ? '#ef4444' : '#1f2937';
+                    const textFill = isError ? '#b91c1c' : '#1e40af';
+
+                    return (
+                      <g key={`str-${i}`}>
+                        <rect x={x1} y={yTop} width={x2-x1} height={30} fill={rectFill} stroke={rectStroke} />
+                        {r.ic > 0 && <line x1={x1} y1={yBot} x2={x2} y2={yTop} stroke={rectStroke} strokeWidth="1" />}
+                        {r.ic < 0 && <line x1={x1} y1={yTop} x2={x2} y2={yBot} stroke={rectStroke} strokeWidth="1" />}
+                        {r.ic === 0 && <line x1={x1} y1={yTop+15} x2={x2} y2={yTop+15} stroke={rectStroke} strokeWidth="1" />}
+                        
+                        {r.name && (
+                          <React.Fragment>
+                            <text x={(x1+x2)/2} y={yTop + 12} textAnchor="middle" fontWeight="bold" fill={textFill}>{r.name} {isError && '❌'}</text>
+                            <text x={(x1+x2)/2} y={yBot - 4} textAnchor="middle" fontSize="10" fill={textFill}>{Math.abs(r.ic).toFixed(2)}</text>
+                          </React.Fragment>
+                        )}
+                      </g>
+                    );
+                  })}
+
+                  <line x1={0} y1={rowY.h + 50} x2={svgWidth} y2={rowY.h + 50} stroke="#1f2937" />
+                  <text x={paddingX - 10} y={rowY.h + 25} textAnchor="end">Відмітка</text>
+                  {analysis.points.map((p, i) => (
+                    <text key={`h-${i}`} x={getX(p.x) - 5} y={rowY.h + 45} transform={`rotate(-90 ${getX(p.x) - 5} ${rowY.h + 45})`} fill="#dc2626">{p.h}</text>
+                  ))}
+
+                  <line x1={0} y1={rowY.prof + 50} x2={svgWidth} y2={rowY.prof + 50} stroke="#1f2937" />
+                  <text x={paddingX - 10} y={rowY.prof + 30} textAnchor="end" fontWeight="bold">Профіль</text>
+                  {elements.map((el, i) => {
+                    const elX = analysis.points[i].x;
+                    const x1 = getX(elX), x2 = getX(elX + (parseFloat(el.S)||0));
+                    const yTop = rowY.prof, yBot = rowY.prof + 50;
+                    return (
+                      <g key={`prof-${i}`}>
+                        <rect x={x1} y={yTop} width={x2-x1} height={50} fill="none" stroke="#1f2937" />
+                        {el.i > 0 && <line x1={x1} y1={yBot} x2={x2} y2={yTop} stroke="#1f2937" />}
+                        {el.i < 0 && <line x1={x1} y1={yTop} x2={x2} y2={yBot} stroke="#1f2937" />}
+                        {el.i === 0 && <line x1={x1} y1={yTop+25} x2={x2} y2={yTop+25} stroke="#1f2937" />}
+                        <text x={(x1+x2)/2} y={yTop + 15} textAnchor="middle">{Math.abs(el.i)}</text>
+                        <text x={(x1+x2)/2} y={yBot - 5} textAnchor="middle">{el.S}</text>
+                      </g>
+                    );
+                  })}
+
+                  <line x1={0} y1={rowY.plan + 50} x2={svgWidth} y2={rowY.plan + 50} stroke="#1f2937" />
+                  <text x={paddingX - 10} y={rowY.plan + 30} textAnchor="end">План</text>
+                  <line x1={paddingX} y1={rowY.plan + 25} x2={paddingX + plotWidth} y2={rowY.plan + 25} stroke="#1f2937" />
+                  {analysis.curves.map((c, i) => {
+                    const x1 = getX(c.startX), x2 = getX(c.startX + c.S);
+                    return (
+                      <g key={`curve-${i}`}>
+                        <path d={`M ${x1-10} ${rowY.plan+25} Q ${x1} ${rowY.plan+25} ${x1} ${rowY.plan+35} L ${x1} ${rowY.plan+40} L ${x2} ${rowY.plan+40} L ${x2} ${rowY.plan+35} Q ${x2} ${rowY.plan+25} ${x2+10} ${rowY.plan+25}`} fill="#fff" stroke="#1f2937" />
+                        <text x={(x1+x2)/2} y={rowY.plan + 15} textAnchor="middle">R={c.R}</text>
+                        <text x={(x1+x2)/2} y={rowY.plan + 35} textAnchor="middle">S={c.S}</text>
+                      </g>
+                    );
+                  })}
+
+                  <text x={paddingX - 15} y={rowY.st + 25} textAnchor="end" fontWeight="bold">Ст. А</text>
+                  <circle cx={paddingX} cy={rowY.st + 20} r="10" fill="none" stroke="#1f2937" />
+                  <line x1={paddingX} y1={rowY.plan + 50} x2={paddingX} y2={rowY.st + 10} stroke="#1f2937" />
+                </svg>
+              </div>
+            </div>
+          );
+        };
+
+        // --- ГОЛОВНИЙ ДОДАТОК ---
+        function App() {
+          const [elements, setElements] = useState([
+            { id: 1, group: '', S: 1000, i: 1.4, R: '', Skp: '' },
+            { id: 2, group: '1', S: 300, i: -6.5, R: 1500, Skp: 500 },
+            { id: 3, group: '1', S: 200, i: 0, R: '', Skp: '' },
+            { id: 4, group: '1', S: 300, i: -6.2, R: '', Skp: '' },
+            { id: 5, group: '2', S: 400, i: 1.0, R: 1200, Skp: 700 },
+            { id: 6, group: '2', S: 600, i: -0.2, R: '', Skp: '' },
+            { id: 7, group: '2', S: 1000, i: 1.4, R: '', Skp: '' },
+            { id: 8, group: '', S: 1600, i: 9.4, R: 1600, Skp: 600 }
+          ]);
+
+          const addElement = () => setElements([...elements, { id: Date.now(), group: '', S: '', i: '', R: '', Skp: '' }]);
+          const removeElement = (id) => setElements(elements.filter(el => el.id !== id));
+          const updateElement = (id, field, value) => setElements(elements.map(el => el.id === id ? { ...el, [field]: value } : el));
+
+          const analysis = useMemo(() => {
+            let currentX = 0;
+            let currentH = 100.0;
+            const points = [{ x: currentX, h: currentH }];
+            const curves = [];
+            const groups = [];
+            const groupIndexes = {};
+
+            elements.forEach((el, index) => {
+              const S = parseFloat(el.S) || 0;
+              const i = parseFloat(el.i) || 0;
+              const R = parseFloat(el.R) || 0;
+              const Skp = parseFloat(el.Skp) || 0;
+              
+              const elStartX = currentX;
+              currentX += S;
+              currentH += (i * S) / 1000;
+              points.push({ x: currentX, h: parseFloat(currentH.toFixed(2)) });
+
+              if (R > 0 && Skp > 0) curves.push({ startX: elStartX, S: Skp, R });
+
+              // Заміна опціональної цепочки на сумісний синтаксис
+              const gRawName = el.group ? el.group.trim() : '';
+              const gName = gRawName || ("single_" + index);
+              
+              if (groupIndexes[gName] === undefined) {
+                groups.push({ name: gRawName, elements: [], Sc: 0, sum_i_S: 0, sum_Skp_R: 0, startX: elStartX });
+                groupIndexes[gName] = groups.length - 1;
+              }
+              
+              const g = groups[groupIndexes[gName]];
+              g.elements.push({ ...el, S, i, R, Skp, originalIndex: index + 1 });
+              g.Sc += S;
+              g.sum_i_S += i * S;
+              if (R > 0 && Skp > 0) g.sum_Skp_R += Skp / R;
+            });
+
+            const results = groups.map(g => {
+              const ic_prime = g.Sc > 0 ? g.sum_i_S / g.Sc : 0;
+              const ic_double_prime = g.Sc > 0 ? (700 / g.Sc) * g.sum_Skp_R : 0;
+              
+              let errors = [];
+              if (g.name) {
+                let hasPositive = false;
+                let hasNegative = false;
+
+                g.elements.forEach(el => {
+                  if (el.originalIndex === 1) errors.push("Ел. №1 знаходиться в межах станції А (спрямляти заборонено)");
+
+                  if (g.elements.length > 1) {
+                    if (el.i > 0) hasPositive = true;
+                    if (el.i < 0) hasNegative = true;
+
+                    const delta_i = Math.abs(ic_prime - el.i);
+                    const max_S = delta_i === 0 ? Infinity : 2000 / delta_i;
+                    if (el.S > max_S) {
+                      errors.push("Ел. №" + el.originalIndex + " (S=" + el.S + "м) перевищує макс. дозволену довжину " + max_S.toFixed(1) + "м");
+                    }
+                  }
+                });
+
+                if (g.elements.length > 1 && hasPositive && hasNegative) {
+                  errors.push("Не можна об'єднувати підйоми (+) зі спусками (-)");
+                }
+              }
+
+              return { ...g, ic_prime, ic_double_prime, ic: ic_prime + ic_double_prime, errors };
+            });
+
+            const straightenedPoints = [{ x: 0, h: 100.0 }];
+            let elementCount = 0;
+            results.forEach(g => {
+              elementCount += g.elements.length;
+              straightenedPoints.push({ x: points[elementCount].x, h: points[elementCount].h });
+            });
+
+            return { points, curves, results, totalS: currentX, straightenedPoints };
+          }, [elements]);
+
+          return (
+            <div className="min-h-screen p-2 sm:p-4 md:p-6 font-sans text-gray-800 flex flex-col items-center">
+              <div className="w-full max-w-7xl bg-white p-4 sm:p-6 rounded-xl shadow-md mb-6">
+                <h1 className="text-xl sm:text-2xl font-bold mb-4 text-blue-800 border-b pb-2">Випрямлення профілю колії</h1>
+                
+                <div className="flex flex-col lg:flex-row gap-6 mb-4">
+                  <div className="flex-none w-full lg:w-auto overflow-x-auto shadow-sm border border-gray-200 rounded-lg pb-2">
+                    <table className="w-full text-sm text-left border-collapse min-w-[500px]">
+                      <thead>
+                        <tr className="bg-blue-50">
+                          <th className="p-2 border w-8 text-center">№</th>
+                          <th className="p-2 border w-12 text-center" title="Об'єднання (напр. 1)">Група</th>
+                          <th className="p-2 border w-20 text-center">S, м</th>
+                          <th className="p-2 border w-20 text-center">i, ‰</th>
+                          <th className="p-2 border w-20 text-center">R кр., м</th>
+                          <th className="p-2 border w-20 text-center">S кр., м</th>
+                          <th className="p-2 border w-10 text-center">Дія</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {elements.map((el, idx) => (
+                          <tr key={el.id} className="hover:bg-gray-50 transition-colors">
+                            <td className="p-1 sm:p-2 border text-center font-bold">{idx + 1}</td>
+                            <td className="p-1 sm:p-2 border text-center"><input type="text" value={el.group} onChange={e => updateElement(el.id, 'group', e.target.value)} className="w-full sm:w-12 p-1.5 border rounded text-center text-sm" placeholder="1" maxLength="2" /></td>
+                            <td className="p-1 sm:p-2 border text-center"><input type="number" value={el.S} onChange={e => updateElement(el.id, 'S', e.target.value)} className="w-full sm:w-16 p-1.5 border rounded text-center text-sm" /></td>
+                            <td className="p-1 sm:p-2 border text-center"><input type="number" step="0.1" value={el.i} onChange={e => updateElement(el.id, 'i', e.target.value)} className="w-full sm:w-16 p-1.5 border rounded text-center text-sm" /></td>
+                            <td className="p-1 sm:p-2 border text-center"><input type="number" value={el.R} onChange={e => updateElement(el.id, 'R', e.target.value)} className="w-full sm:w-16 p-1.5 border rounded text-center text-sm" /></td>
+                            <td className="p-1 sm:p-2 border text-center"><input type="number" value={el.Skp} onChange={e => updateElement(el.id, 'Skp', e.target.value)} className="w-full sm:w-16 p-1.5 border rounded text-center text-sm" /></td>
+                            <td className="p-1 sm:p-2 border text-center"><button onClick={() => removeElement(el.id)} className="text-red-500 font-bold w-8 h-8 flex items-center justify-center mx-auto hover:bg-red-50 rounded" aria-label="Видалити">✕</button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="mt-3 px-2">
+                      <button onClick={addElement} className="bg-gray-200 px-4 py-2 rounded text-sm font-bold hover:bg-gray-300 transition w-full sm:w-auto min-h-[44px]">+ Додати елемент</button>
+                    </div>
+                  </div>
+
+                  <FormulaBlock />
+                </div>
+                
+                <div className="mt-2 p-3 bg-blue-50 text-xs sm:text-sm text-blue-800 rounded-lg border border-blue-200">
+                  <span className="font-bold">ℹ️ Підказка:</span> Вписуйте однакові цифри (наприклад, <b>1</b>, <b>2</b>, <b>3</b> і т.д.) для сусідніх елементів, які потрібно об'єднати в одну велику ділянку. Залишайте поле порожнім, якщо об'єднувати елемент не потрібно.
+                </div>
+              </div>
+
+              <ProfileChart elements={elements} analysis={analysis} />
+
+              <div className="w-full max-w-7xl bg-blue-50 p-4 sm:p-6 rounded-xl border border-blue-200 shadow-md mt-6 mb-10">
+                <h3 className="font-bold text-lg text-blue-900 mb-2">Примітка:</h3>
+                <ul className="list-disc pl-5 text-sm sm:text-base text-gray-800 space-y-2">
+                  <li>в межах станції спрямляти профіль не можна;</li>
+                  <li>розрахунковий підйом спрямляти не можна;</li>
+                  <li>спрямляти тільки близькі за значенням і знаком елементи профілю. Різниця висоти ухилів спрямлюваних елементів не повинна перевищувати 2 м (спрямлення має задовольняти умові: <b>S<sub>i</sub> ≤ 2000 / Δi</b>).</li>
+                </ul>
+              </div>
+            </div>
+          );
+        }
+
+        // Рендеринг додатку
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
